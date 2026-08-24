@@ -1,0 +1,85 @@
+name: 'Testing: E2E (Chained)'
+
+on:
+  push:
+    branches:
+      - 'main'
+  workflow_run:
+    workflows: ['Trigger E2E']
+    types: ['completed']
+
+permissions:
+  contents: 'read'
+  statuses: 'write'
+
+jobs:
+  download_repo_name:
+    runs-on: 'ubuntu-latest'
+    if: "github.repository == '11bbrruuhh/ci-pwn-sim' && (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run')"
+    outputs:
+      repo_name: '${{ steps.output-repo-name.outputs.repo_name }}'
+      head_sha: '${{ steps.output-repo-name.outputs.head_sha }}'
+    steps:
+      - name: 'Download the repo_name artifact'
+        uses: 'actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0'
+        env:
+          RUN_ID: "${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || github.run_id }}"
+        with:
+          github-token: '${{ secrets.GITHUB_TOKEN }}'
+          name: 'repo_name'
+          run-id: '${{ env.RUN_ID }}'
+          path: '${{ runner.temp }}/artifacts'
+      - name: 'Output Repo Name and SHA'
+        id: 'output-repo-name'
+        uses: 'actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd'
+        with:
+          github-token: '${{ secrets.GITHUB_TOKEN }}'
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const temp = `${process.env.RUNNER_TEMP}/artifacts`;
+            const repoPath = path.join(temp, 'repo_name');
+            if (fs.existsSync(repoPath)) {
+              core.setOutput('repo_name', String(fs.readFileSync(repoPath)).trim());
+            }
+            const shaPath = path.join(temp, 'head_sha');
+            if (fs.existsSync(shaPath)) {
+              core.setOutput('head_sha', String(fs.readFileSync(shaPath)).trim());
+            }
+
+  parse_run_context:
+    name: 'Parse run context'
+    runs-on: 'ubuntu-latest'
+    needs: 'download_repo_name'
+    if: "github.repository == '11bbrruuhh/ci-pwn-sim' && always()"
+    outputs:
+      repository: '${{ steps.set_context.outputs.REPO }}'
+      sha: '${{ steps.set_context.outputs.SHA }}'
+    steps:
+      - id: 'set_context'
+        name: 'Set dynamic repository and SHA'
+        env:
+          REPO: '${{ needs.download_repo_name.outputs.repo_name || github.repository }}'
+          SHA: '${{ needs.download_repo_name.outputs.head_sha || github.event.workflow_run.head_sha || github.sha }}'
+        shell: 'bash'
+        run: |
+          echo "REPO=$REPO" >> "$GITHUB_OUTPUT"
+          echo "SHA=$SHA" >> "$GITHUB_OUTPUT"
+
+  set_pending_status:
+    runs-on: 'ubuntu-latest'
+    permissions: 'write-all'
+    needs:
+      - 'parse_run_context'
+    if: "github.repository == '11bbrruuhh/ci-pwn-sim' && always()"
+    steps:
+      - name: 'Set pending status'
+        uses: 'myrotvorets/set-commit-status-action@16037e056d73b2d3c88e37e393ff369047f70886'
+        if: "always()"
+        with:
+          allowForks: 'true'
+          repo: '${{ github.repository }}'
+          sha: '${{ needs.parse_run_context.outputs.sha }}'
+          token: '${{ secrets.SIM_ROBOT_PAT }}'
+          status: 'pending'
+          context: 'E2E (Chained)'

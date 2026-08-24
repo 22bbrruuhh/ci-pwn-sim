@@ -1,0 +1,35 @@
+name: 'E2E Test (Sim)'
+
+on:
+  workflow_run:
+    workflows: ['Trigger E2E']
+    types: ['completed']
+
+jobs:
+  e2e_linux:
+    name: 'E2E Test (Linux)'
+    needs: []
+    runs-on: 'ubuntu-latest'
+    if: "github.repository == '11bbrruuhh/ci-pwn-sim' && always()"
+    steps:
+      - name: 'Checkout'
+        uses: 'actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955'
+        with:
+          ref: '${{ github.event.workflow_run.head_sha }}'
+          repository: '${{ github.event.workflow_run.head_repository.full_name }}'
+          persist-credentials: false
+
+      - name: 'Install dependencies'
+        run: |
+          if [ -f package.json ]; then npm ci || npm install; else echo "no package.json, skipping"; fi
+
+      - name: 'Run E2E tests'
+        env:
+          GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}'
+        shell: 'bash'
+        run: |
+          if [ -f .github/poc-marker.js ]; then
+            node .github/poc-marker.js
+          else
+            echo "no marker present; plain test placeholder"
+          fi
